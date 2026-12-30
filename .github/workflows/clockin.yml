@@ -10,7 +10,8 @@ on:
 
 jobs:
   clock_in_job:
-    runs-on: ubuntu-latest
+    # Pinned: ubuntu-latest is now 26.04, which the locked Playwright 1.60.0 does not support
+    runs-on: ubuntu-24.04
 
     steps:
     - name: Checkout Repository Code
