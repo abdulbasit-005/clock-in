@@ -1,6 +1,31 @@
 const { chromium } = require('playwright');
 const fs = require('fs');
 
+// The site greys out the button as soon as it is clicked, before the server has
+// saved anything. So reload the dashboard and trust only what the server sends back.
+async function confirmClockedIn(page, dashboardUrl) {
+  const attempts = 3;
+
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      await page.goto(dashboardUrl, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await page.locator('#clock_in, #clock_out').first().waitFor({ state: 'visible', timeout: 15000 });
+
+      const clockIn = page.locator('#clock_in');
+      const canStillClockIn = (await clockIn.count()) > 0 && (await clockIn.isEnabled());
+      if (!canStillClockIn) return true;
+
+      console.log(`[clockin] Check ${attempt}/${attempts}: "#clock_in" is still active after reload.`);
+    } catch (err) {
+      console.log(`[clockin] Check ${attempt}/${attempts} could not read the dashboard: ${err.message.split('\n')[0]}`);
+    }
+
+    if (attempt < attempts) await page.waitForTimeout(3000);
+  }
+
+  return false;
+}
+
 async function runClockIn() {
   console.log('[clockin] Launching stealth browser...');
   
@@ -62,11 +87,17 @@ async function runClockIn() {
       clockinState = 'ALREADY_CLOCKED_IN'; 
     } else {
       console.log('[clockin] Button is active. Clicking "#clock_in" button...');
-      await clockInButton.click({ timeout: 20000 });
-      
-      console.log('[clockin] Confirming action...');
-      await page.waitForSelector('#clock_out, #clock_in', { timeout: 20000 });
-      console.log('[clockin] Action completed successfully.');
+      const dashboardUrl = page.url();
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => console.log('[clockin] No page change after the click, checking anyway...')),
+        clockInButton.click({ timeout: 20000 })
+      ]);
+
+      console.log('[clockin] Reloading the dashboard to confirm...');
+      if (!(await confirmClockedIn(page, dashboardUrl))) {
+        throw new Error('Clicked "#clock_in" but the dashboard does not show you as clocked in.');
+      }
+      console.log('[clockin] Confirmed: the dashboard shows you as clocked in.');
     }
 
     console.log('[clockin] Taking verification screenshot...');
